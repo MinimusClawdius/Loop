@@ -14,6 +14,7 @@ import LoopKitUI
 import MockKit
 import HealthKit
 import WidgetKit
+import PebbleService
 
 #if targetEnvironment(simulator)
 enum SimulatorError: Error {
@@ -84,6 +85,9 @@ class LoopAppManager: NSObject {
     private(set) var testingScenariosManager: TestingScenariosManager?
     private var resetLoopManager: ResetLoopManager!
     private var deeplinkManager: DeeplinkManager!
+    
+    // Pebble Smartwatch Integration
+    private var pebbleManager: PebbleManager!
 
     private var overrideHistory = UserDefaults.appGroup?.overrideHistory ?? TemporaryScheduleOverrideHistory.init()
 
@@ -234,6 +238,14 @@ class LoopAppManager: NSObject {
                                               userDefaults: UserDefaults.appGroup!)
 
         deeplinkManager = DeeplinkManager(rootViewController: rootViewController)
+        
+        // Initialize Pebble Smartwatch Integration
+        pebbleManager = PebbleManager.shared
+        pebbleManager.maxBolus = 10.0   // Safety limit: max 10 units per bolus
+        pebbleManager.maxCarbs = 200.0  // Safety limit: max 200g per carb entry
+        pebbleManager.confirmationDelegate = self
+        
+        log.default("Pebble integration initialized (not started - awaiting user toggle)")
 
         for support in supportManager.availableSupports {
             if let analyticsService = support as? AnalyticsService {
@@ -641,5 +653,67 @@ extension LoopAppManager: ResetLoopManagerDelegate {
     
     func presentCouldNotResetLoopAlert(error: Error) {
         alertManager.presentCouldNotResetLoopAlert(error: error)
+    }
+}
+
+// MARK: - PebbleCommandConfirmationDelegate
+
+extension LoopAppManager: PebbleCommandConfirmationDelegate {
+    func pendingCommandRequiresConfirmation(_ command: PebbleCommand) {
+        log.default("Pebble command requires confirmation: \(command.confirmationMessage)")
+        
+        let alert = UIAlertController(
+            title: "Pebble Request",
+            message: command.confirmationMessage,
+            preferredStyle: .alert
+        )
+        
+        alert.addAction(UIAlertAction(title: "Reject", style: .destructive) { [weak self] _ in
+            self?.pebbleManager.commandManager.rejectCommand(command.id)
+            self?.log.default("Pebble command rejected: \(command.id)")
+        })
+        
+        alert.addAction(UIAlertAction(title: "Confirm", style: .default) { [weak self] _ in
+            self?.pebbleManager.commandManager.confirmCommand(
+                command.id,
+                doseStore: self?.deviceDataManager.doseStore,
+                carbStore: self?.deviceDataManager.carbStore
+            )
+            self?.log.default("Pebble command confirmed: \(command.id)")
+        })
+        
+        if let window = windowProvider?.window,
+           let rootVC = window.rootViewController {
+            rootVC.present(alert, animated: true, completion: nil)
+        }
+    }
+    
+    func commandExecuted(_ command: PebbleCommand) {
+        log.default("Pebble command executed successfully: \(command.type.rawValue)")
+    }
+    
+    func commandFailed(_ command: PebbleCommand, error: String) {
+        log.error("Pebble command failed: \(command.id) - Error: \(error)")
+    }
+}
+
+// MARK: - Data Updates to Pebble
+
+extension LoopAppManager {
+    func updatePebbleWithGlucose(_ glucose: Double, trend: String?, date: Date?) {
+        pebbleManager.updateGlucose(value: glucose, unit: "mg/dL", trend: trend, date: date)
+    }
+    
+    func updatePebbleWithInsulin(iob: Double?, cob: Double?, reservoir: Double?, battery: Double?) {
+        pebbleManager.updateInsulin(iob: iob, cob: cob, reservoir: reservoir, reservoirPercent: battery)
+    }
+    
+    func updatePebbleWithLoopStatus(automaticDosing: Bool, lastRun: Date?, recommendedBolus: Double?, predicted: [Double]?) {
+        pebbleManager.updateLoopStatus(
+            isClosedLoop: automaticDosing,
+            lastRun: lastRun,
+            recommendedBolus: recommendedBolus,
+            predicted: predicted
+        )
     }
 }

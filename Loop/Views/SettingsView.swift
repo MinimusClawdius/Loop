@@ -81,6 +81,7 @@ public struct SettingsView: View {
                         configurationSection
                     }
                     deviceSettingsSection
+                    pebbleSection  // Pebble Smartwatch Integration
                     if FeatureFlags.allowExperimentalFeatures {
                         favoriteFoodsSection
                     }
