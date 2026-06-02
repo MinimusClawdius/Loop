@@ -10,7 +10,10 @@ import LoopKit
 import LoopKitUI
 import MockKit
 
-let staticServices: [Service.Type] = [MockService.self]
+// PebbleService import
+import class PebbleService.PebbleService
+
+let staticServices: [Service.Type] = [MockService.self, PebbleService.self]
 
 let staticServicesByIdentifier: [String: Service.Type] = staticServices.reduce(into: [:]) { (map, Type) in
     map[Type.pluginIdentifier] = Type
